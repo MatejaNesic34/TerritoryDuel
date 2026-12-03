@@ -3,6 +3,7 @@ from tkinter import messagebox
 
 from gamelogic import (
     P1, P2,
+    apply_move,
     check_game_over,
     create_initial_state,
     get_legal_moves,
@@ -15,18 +16,27 @@ FONT_FAMILY = "Segoe UI"
 
 
 def make_window_icon(size=32):
+    """Crta ikonicu ukrštenih mačeva direktno u memoriji."""
     icon = tk.PhotoImage(width=size, height=size)
-    icon.put("#1E293B", to=(0, 0, size, size))
-    icon.put("#F8FAFC", to=(2, 2, size - 2, size - 2))
+    icon.put("#0F172A", to=(0, 0, size, size))
 
-    mid = size // 2
-    icon.put("#E96F50", to=(4, 4, mid - 1, mid - 1))
-    icon.put("#3BB4C1", to=(mid + 1, 4, size - 4, mid - 1))
-    icon.put("#A7D36A", to=(4, mid + 1, mid - 1, size - 4))
-    icon.put("#4C78DB", to=(mid + 1, mid + 1, size - 4, size - 4))
+    for i in range(6, 25):
+        icon.put("#E2E8F0", to=(i, i, i + 2, i + 2))
+    for i in range(18, 24):
+        icon.put("#F59E0B", to=(i + 2, i - 2, i + 4, i))
+    for i in range(23, 28):
+        icon.put("#92400E", to=(i, i, i + 2, i + 2))
 
-    icon.put("#111827", to=(8, 8, 12, 12))
-    icon.put("#FFFFFF", to=(size - 12, size - 12, size - 8, size - 8))
+    for i in range(6, 25):
+        x = size - 1 - i
+        icon.put("#F8FAFC", to=(x - 1, i, x + 1, i + 2))
+    for i in range(18, 24):
+        x = size - 1 - i
+        icon.put("#F59E0B", to=(x - 3, i - 2, x - 1, i))
+    for i in range(23, 28):
+        x = size - 1 - i
+        icon.put("#92400E", to=(x - 1, i, x + 1, i + 2))
+
     return icon
 
 
@@ -46,13 +56,14 @@ class TerritoryDuelGUI:
         self.first_actor = first_actor
         self.is_fullscreen = False
 
-        self.root.title("Territory Duel — Borba za teritoriju (Faza I)")
+        self.root.title("Territory Duel — Borba za teritoriju")
         self.root.configure(bg="#F1F5F9")
 
-        self.icon_img = tk.PhotoImage(file="assets/icon.png")
+        self.icon_img = make_window_icon()
         self.root.iconphoto(False, self.icon_img)
 
         self.color_buttons = {}
+        self.status_label = None
         self._build_ui()
 
         self.root.bind("<F11>", self.toggle_fullscreen)
@@ -67,6 +78,7 @@ class TerritoryDuelGUI:
 
         self.canvas.bind("<Configure>", self.on_canvas_resize)
         self.refresh_ui()
+        self.root.after(100, self.refresh_ui)
 
     def _build_ui(self):
         board_card = tk.Frame(
@@ -124,8 +136,8 @@ class TerritoryDuelGUI:
             btn.pack(side=tk.LEFT, padx=3, pady=2)
             self.color_buttons[color_idx] = btn
 
-        bottom_bar = tk.Frame(self.root, bg="#F1F5F9", padx=14, pady=(2, 12))
-        bottom_bar.pack(fill=tk.X)
+        bottom_bar = tk.Frame(self.root, bg="#F1F5F9", padx=14, pady=8)
+        bottom_bar.pack(fill=tk.X, pady=(0, 4))
 
         self.status_label = tk.Label(
             bottom_bar,
@@ -167,6 +179,10 @@ class TerritoryDuelGUI:
         )
         self.fs_btn.pack(side=tk.RIGHT)
 
+    def set_status(self, text):
+        if self.status_label is not None and self.status_label.winfo_exists():
+            self.status_label.config(text=text)
+
     def set_fullscreen(self, enable):
         self.is_fullscreen = enable
         self.root.attributes("-fullscreen", enable)
@@ -196,9 +212,7 @@ class TerritoryDuelGUI:
             return
 
         n = self.state.n
-        board_px = min(cw, ch) - 16
-        if board_px < 40:
-            board_px = 40
+        board_px = max(40, min(cw, ch) - 16)
 
         cell_size = board_px / n
         offset_x = (cw - board_px) / 2
@@ -208,7 +222,7 @@ class TerritoryDuelGUI:
         for r in range(n):
             for c in range(n):
                 color_idx, owner = self.state.board[r][c]
-                fill_color = self.state.palette[color_idx]
+                fill_color = self.state.palette[color_idx % len(self.state.palette)]
 
                 x1 = offset_x + c * cell_size
                 y1 = offset_y + r * cell_size
@@ -242,8 +256,8 @@ class TerritoryDuelGUI:
         game_over, winner = check_game_over(self.state)
         if game_over:
             winner_text = f"Igrač P{winner}" if winner in (P1, P2) else "Nerešeno"
-            self.status_label.config(
-                text=f"Kraj igre — Pobednik: {winner_text}  |  P1 (●): {p1_count} | P2 (○): {p2_count}"
+            self.set_status(
+                f"Kraj igre — Pobednik: {winner_text}  |  P1 (●): {p1_count} | P2 (○): {p2_count}"
             )
             for idx, btn in self.color_buttons.items():
                 btn.config(text=str(idx), relief=tk.FLAT, cursor="arrow")
@@ -258,34 +272,38 @@ class TerritoryDuelGUI:
             else:
                 btn.config(text=f"{idx}\n✕", relief=tk.SUNKEN, bd=1, cursor="hand2")
 
-        self.status_label.config(
-            text=(
-                f"Na potezu: P{self.state.current_player} ({actor_label})  |  "
-                f"P1 (●): {p1_count}  P2 (○): {p2_count}  |  "
-                f"Dozvoljene boje: {sorted(legal)}"
-            )
+        self.set_status(
+            f"Na potezu: P{self.state.current_player} ({actor_label})  |  "
+            f"P1 (●): {p1_count}  P2 (○): {p2_count}  |  "
+            f"Dozvoljene boje: {sorted(legal)}"
         )
 
     def on_color_selected(self, color_idx):
-        game_over, _ = check_game_over(self.state)
+        game_over, winner = check_game_over(self.state)
         if game_over:
-            messagebox.showinfo("Kraj igre", "Igra je već završena.")
+            winner_text = f"Igrač P{winner}" if winner in (P1, P2) else "Nerešeno"
+            messagebox.showinfo("Kraj igre", f"Igra je već završena. Pobednik: {winner_text}")
             return
 
-        if is_valid_move(self.state, color_idx, self.state.current_player):
-            msg = f"Boja {color_idx} je DOZVOLJEN potez za igrača P{self.state.current_player}."
-            self.status_label.config(text=f"✓ {msg} (Primena poteza je u II fazi.)")
-            messagebox.showinfo("Provera poteza", msg)
-        else:
+        if not is_valid_move(self.state, color_idx, self.state.current_player):
             msg = f"Boja {color_idx} NIJE dozvoljen potez za igrača P{self.state.current_player}."
-            self.status_label.config(text=f"✕ {msg}")
+            self.set_status(f"✕ {msg}")
             messagebox.showwarning("Neispravan potez", msg)
+            return
+
+        apply_move(self.state, color_idx, self.state.current_player)
+        self.refresh_ui()
+
+        game_over, winner = check_game_over(self.state)
+        if game_over:
+            winner_text = f"Igrač P{winner}" if winner in (P1, P2) else "Nerešeno"
+            messagebox.showinfo("Kraj igre", f"Kraj partije! Pobednik: {winner_text}")
 
 
 def launch_setup_window():
     setup = tk.Tk()
-    setup.title("Podešavanje — Territory Duel (Faza I)")
-    setup.geometry("380x430")
+    setup.title("Podešavanje — Territory Duel")
+    setup.geometry("380x440")
     setup.configure(bg="#F1F5F9")
     setup.resizable(False, False)
 

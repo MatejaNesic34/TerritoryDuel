@@ -114,6 +114,40 @@ def is_valid_move(state, chosen_color, player=None):
     return isinstance(chosen_color, int) and chosen_color in get_legal_moves(state, player)
 
 
+def apply_move(state, chosen_color, player=None):
+    """
+    Primjenjuje dozvoljeni potez na stanje igre i mijenja igrača na potezu
+    ako partija nije završena. Vraća True ako je potez uspješno odigran.
+    """
+    if player is None:
+        player = state.current_player
+
+    if not is_valid_move(state, chosen_color, player):
+        return False
+
+    opponent = P2 if player == P1 else P1
+    opp_region = get_region(state, opponent)
+    newly_neutral = get_newly_captured_neutral(state, player, chosen_color)
+    capture_opp = can_capture_opponent_region(state, player, chosen_color)
+
+    if capture_opp:
+        for r, c in opp_region:
+            state.board[r][c][1] = player
+
+    for r, c in newly_neutral:
+        state.board[r][c][1] = player
+
+    updated_region = get_region(state, player)
+    for r, c in updated_region:
+        state.board[r][c][0] = chosen_color
+
+    game_over, _ = check_game_over(state)
+    if not game_over:
+        state.current_player = opponent
+
+    return True
+
+
 def check_game_over(state):
     p1_region = get_region(state, P1)
     p2_region = get_region(state, P2)
