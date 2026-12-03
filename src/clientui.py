@@ -50,10 +50,11 @@ def best_text_color(hex_color):
 
 
 class TerritoryDuelGUI:
-    def __init__(self, root, state, first_actor):
+    def __init__(self, root, state, first_actor, game_mode="pvp"):
         self.root = root
         self.state = state
         self.first_actor = first_actor
+        self.game_mode = game_mode
         self.is_fullscreen = False
 
         self.root.title("Territory Duel — Borba za teritoriju")
@@ -264,7 +265,12 @@ class TerritoryDuelGUI:
             return
 
         legal = set(get_legal_moves(self.state, self.state.current_player))
-        actor_label = "Čovek" if self.first_actor == "human" else "Računar"
+
+        if self.game_mode == "pvc":
+            actor_label = "Čovek" if self.first_actor == "human" else "Računar"
+            turn_text = f"Na potezu: P{self.state.current_player} ({actor_label})"
+        else:
+            turn_text = f"Na potezu: P{self.state.current_player}"
 
         for idx, btn in self.color_buttons.items():
             if idx in legal:
@@ -273,7 +279,7 @@ class TerritoryDuelGUI:
                 btn.config(text=f"{idx}\n✕", relief=tk.SUNKEN, bd=1, cursor="hand2")
 
         self.set_status(
-            f"Na potezu: P{self.state.current_player} ({actor_label})  |  "
+            f"{turn_text}  |  "
             f"P1 (●): {p1_count}  P2 (○): {p2_count}  |  "
             f"Dozvoljene boje: {sorted(legal)}"
         )
@@ -303,7 +309,7 @@ class TerritoryDuelGUI:
 def launch_setup_window():
     setup = tk.Tk()
     setup.title("Podešavanje — Territory Duel")
-    setup.geometry("380x440")
+    setup.geometry("380x520")
     setup.configure(bg="#F1F5F9")
     setup.resizable(False, False)
 
@@ -367,22 +373,51 @@ def launch_setup_window():
     k_entry.insert(0, "8")
     k_entry.grid(row=1, column=1, padx=(10, 0), pady=3)
 
+    # --- Režim igre ---
+    tk.Label(
+        card,
+        text="Režim igre:",
+        font=(FONT_FAMILY, 10, "bold"),
+        fg="#0F172A",
+        bg="#FFFFFF",
+    ).pack(anchor="w", pady=(4, 2))
+    game_mode_var = tk.StringVar(value="pvp")
+    tk.Radiobutton(
+        card, text="Čovek protiv čoveka", variable=game_mode_var, value="pvp",
+        font=(FONT_FAMILY, 9), bg="#FFFFFF", activebackground="#FFFFFF"
+    ).pack(anchor="w")
+    tk.Radiobutton(
+        card, text="Čovek protiv računara", variable=game_mode_var, value="pvc",
+        font=(FONT_FAMILY, 9), bg="#FFFFFF", activebackground="#FFFFFF"
+    ).pack(anchor="w")
+
+    # --- Ko igra prvi (aktivno samo u režimu protiv računara) ---
     tk.Label(
         card,
         text="Ko igra prvi?",
         font=(FONT_FAMILY, 10, "bold"),
         fg="#0F172A",
         bg="#FFFFFF",
-    ).pack(anchor="w", pady=(4, 2))
+    ).pack(anchor="w", pady=(6, 2))
     first_actor_var = tk.StringVar(value="human")
-    tk.Radiobutton(
+    rb_human = tk.Radiobutton(
         card, text="Čovek", variable=first_actor_var, value="human",
         font=(FONT_FAMILY, 9), bg="#FFFFFF", activebackground="#FFFFFF"
-    ).pack(anchor="w")
-    tk.Radiobutton(
+    )
+    rb_human.pack(anchor="w")
+    rb_ai = tk.Radiobutton(
         card, text="Računar", variable=first_actor_var, value="ai",
         font=(FONT_FAMILY, 9), bg="#FFFFFF", activebackground="#FFFFFF"
-    ).pack(anchor="w")
+    )
+    rb_ai.pack(anchor="w")
+
+    def update_first_actor_state(*_):
+        state_val = tk.NORMAL if game_mode_var.get() == "pvc" else tk.DISABLED
+        rb_human.config(state=state_val)
+        rb_ai.config(state=state_val)
+
+    game_mode_var.trace_add("write", update_first_actor_state)
+    update_first_actor_state()
 
     tk.Label(
         card,
@@ -414,11 +449,12 @@ def launch_setup_window():
             return
 
         state = create_initial_state(n=n, k=k, first_player=first_player_var.get())
-        first_actor = first_actor_var.get()
+        game_mode = game_mode_var.get()
+        first_actor = first_actor_var.get() if game_mode == "pvc" else "human"
         setup.destroy()
 
         game_root = tk.Tk()
-        TerritoryDuelGUI(game_root, state, first_actor)
+        TerritoryDuelGUI(game_root, state, first_actor, game_mode)
         game_root.mainloop()
 
     tk.Button(
