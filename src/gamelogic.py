@@ -1,4 +1,6 @@
 from collections import deque
+import copy
+import json
 import random
 
 NEUTRAL = 0
@@ -22,9 +24,25 @@ class GameState:
         self.current_player = current_player
         self.palette = palette if palette is not None else DEFAULT_PALETTE[:k]
 
+    def clone(self):
+        return GameState(
+            n=self.n,
+            k=self.k,
+            board=copy.deepcopy(self.board),
+            current_player=self.current_player,
+            palette=list(self.palette),
+        )
+
 
 def validate_params(n, k):
-    return isinstance(n, int) and 2 <= n <= 30 and isinstance(k, int) and 2 <= k <= 15
+    return (
+        not isinstance(n, bool)
+        and isinstance(n, int)
+        and 2 <= n <= 30
+        and not isinstance(k, bool)
+        and isinstance(k, int)
+        and 2 <= k <= 15
+    )
 
 
 def create_initial_state(n, k, first_player=P1, seed=None):
@@ -111,14 +129,14 @@ def get_legal_moves(state, player=None):
 def is_valid_move(state, chosen_color, player=None):
     if player is None:
         player = state.current_player
-    return isinstance(chosen_color, int) and chosen_color in get_legal_moves(state, player)
+    if isinstance(chosen_color, bool) or not isinstance(chosen_color, int):
+        return False
+    if not (0 <= chosen_color < state.k):
+        return False
+    return chosen_color in get_legal_moves(state, player)
 
 
 def apply_move(state, chosen_color, player=None):
-    """
-    Primjenjuje dozvoljeni potez na stanje igre i mijenja igrača na potezu
-    ako partija nije završena. Vraća True ako je potez uspješno odigran.
-    """
     if player is None:
         player = state.current_player
 
@@ -148,6 +166,19 @@ def apply_move(state, chosen_color, player=None):
     return True
 
 
+def get_next_states(state, player=None):
+    """Vraća listu parova (color_idx, next_state) za sve dozvoljene poteze."""
+    if player is None:
+        player = state.current_player
+
+    next_states = []
+    for color_idx in get_legal_moves(state, player):
+        next_state = state.clone()
+        if apply_move(next_state, color_idx, player):
+            next_states.append((color_idx, next_state))
+    return next_states
+
+
 def check_game_over(state):
     p1_region = get_region(state, P1)
     p2_region = get_region(state, P2)
@@ -166,3 +197,136 @@ def check_game_over(state):
         return True, None
 
     return False, None
+
+
+def state_to_dict(state):
+    p1_cells = sorted([r, c] for r, c in get_region(state, P1))
+    p2_cells = sorted([r, c] for r, c in get_region(state, P2))
+    palette_map = {
+        str(idx): state.palette[idx]
+        for idx in range(state.k)
+    }
+    return {
+        "n": state.n,
+        "k": state.k,
+        "palette": palette_map,
+        "board": [
+            [[int(cell[0]), int(cell[1])] for cell in row]
+            for row in state.board
+        ],
+        "captured_cells": {
+            "P1": p1_cells,
+            "P2": p2_cells,
+        },
+        "current_player": int(state.current_player),
+    }
+
+
+def validate_loaded_data(data):
+    if not isinstance(data, dict):
+        raise ValueError("JSON sadržaj mora biti objekat.")
+
+    for key in ("n", "k", "palette", "board", "current_player"):
+        if key not in data:
+            raise ValueError(f"Nedostaje obavezno polje u JSON-u: '{key}'.")
+
+    n = data["n"]
+    k = data["k"]
+    if not validate_params(n, k):
+        raise ValueError("Neispravne dimenzije n (2-30) ili broj boja k (2-15).")
+
+    current_player = data["current_player"]
+    if isinstance(current_player, bool) or current_player not in (P1, P2):
+        raise ValueError("Neispravan igrač na potezu ('current_player' mora biti 1 ili 2).")
+
+    palette_raw = data["palette"]
+    palette = []
+    if isinstance(palette_raw, dict):
+        for idx in range(k):
+            key_str = str(idx)
+            if key_str not in palette_raw:
+                raise ValueError(f"Nedostaje boja '{key_str}' u paleti.")
+            hex_val = palette_raw[key_str]
+            if not isinstance(hex_val, str) or not hex_val.strip():
+                raise ValueError(f"Neispravna HEX vrednost boje za indeks {idx}.")
+            palette.append(hex_val.strip())
+    elif isinstance(palette_raw, list):
+        if len(palette_raw) < k:
+            raise ValueError("Lista boja u paleti ima manje elemenata od k.")
+        for idx in range(k):
+            hex_val = palette_raw[idx]
+            if not isinstance(hex_val, str) or not hex_val.strip():
+                raise ValueError(f"Neispravna HEX vrednost boje za indeks {idx}.")
+            palette.append(hex_val.strip())
+    else:
+        raise ValueError("Polje 'palette' mora biti objekat ili lista.")
+
+    board_raw = data["board"]
+    if not isinstance(board_raw, list) or len(board_raw) != n:
+        raise ValueError("Dimenzija redova table u JSON-u ne odgovara parametru n.")
+
+    board = []
+    for r in range(n):
+        row = board_raw[r]
+        if not isinstance(row, list) or len(row) != n:
+            raise ValueError(f"Red {r} na tabli nema očekivanu dužinu {n}.")
+        new_row = []
+        for c in range(n):
+            cell = row[c]
+            if not isinstance(cell, list) or len(cell) != 2:
+                raise ValueError(f"Polje ({r}, {c}) mora imati format [color_idx, owner].")
+            color_idx, owner = cell[0], cell[1]
+            if (
+                isinstance(color_idx, bool)
+                or not isinstance(color_idx, int)
+                or not (0 <= color_idx < k)
+            ):
+                raise ValueError(f"Neispravna boja polja ({r}, {c}).")
+            if (
+                isinstance(owner, bool)
+                or not isinstance(owner, int)
+                or owner not in (NEUTRAL, P1, P2)
+            ):
+                raise ValueError(f"Neispravan vlasnik polja ({r}, {c}).")
+            new_row.append([color_idx, owner])
+        board.append(new_row)
+
+    if "captured_cells" in data and data["captured_cells"] is not None:
+        cap = data["captured_cells"]
+        if not isinstance(cap, dict):
+            raise ValueError("Polje 'captured_cells' mora biti objekat.")
+        for player_key, player_id in (("P1", P1), ("P2", P2)):
+            if player_key in cap:
+                coords = cap[player_key]
+                if not isinstance(coords, list):
+                    raise ValueError(f"Polje 'captured_cells.{player_key}' mora biti lista.")
+                expected = sorted([r, c] for r in range(n) for c in range(n) if board[r][c][1] == player_id)
+                normalized = []
+                for item in coords:
+                    if (
+                        not isinstance(item, list)
+                        or len(item) != 2
+                        or isinstance(item[0], bool)
+                        or isinstance(item[1], bool)
+                        or not isinstance(item[0], int)
+                        or not isinstance(item[1], int)
+                    ):
+                        raise ValueError(f"Neispravne koordinate u 'captured_cells.{player_key}'.")
+                    normalized.append([item[0], item[1]])
+                if sorted(normalized) != expected:
+                    raise ValueError(f"Osvojena polja za {player_key} ne odgovaraju stanju table.")
+
+    return GameState(n=n, k=k, board=board, current_player=current_player, palette=palette)
+
+
+def save_state_to_json(state, filepath):
+    payload = state_to_dict(state)
+    with open(filepath, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2, ensure_ascii=False)
+    return payload
+
+
+def load_state_from_json(filepath):
+    with open(filepath, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    return validate_loaded_data(data)
